@@ -4,21 +4,14 @@ from uuid import uuid4
 from a2a.types import AgentCard, AgentSkill, SendMessageRequest, SendMessageResponse, Task
 import httpx
 from fastapi import FastAPI
-from google.adk.runners import InMemoryRunner
 
 from ..agents.inference_agent import build_inference_agent
 from ..agents.orchestrator_agent import build_orchestrator_agent
-from ..shared.a2a_client import A2AClient
 from ..shared.adk_runtime import run_structured_agent
-from ..shared.config import (
-    A2A_TIMEOUT_SECONDS,
-    APP_NAME,
-    INFERENCE_OUTPUT_KEY,
-    ROUTE_OUTPUT_KEY,
-    get_specialist_endpoints,
-    ollama_status,
-)
-from ..shared.models import InferenceDecision, RouteDecision, SPECIALIST_AGENT_NAMES
+from ..shared.config import APP_NAME, INFERENCE_OUTPUT_KEY, ROUTE_OUTPUT_KEY
+from ..shared.container import RuntimeContainer, build_runtime_container
+from ..shared.models import InferenceDecision, RouteDecision
+from ..shared.plugins import SpecialistRegistry
 from ..shared.protocol import (
     build_agent_card,
     build_completed_response,
@@ -41,40 +34,47 @@ def _build_inference_prompt(prompt: str, route_decision: RouteDecision) -> str:
 def _choose_handling_agent(
     route_decision: RouteDecision,
     inference_decision: InferenceDecision,
+    registry: SpecialistRegistry,
 ) -> str:
-    if route_decision.agent_name == inference_decision.agent_name:
-        return inference_decision.agent_name
+    route_name = registry.resolve_agent_name(route_decision.agent_name)
+    inference_name = registry.resolve_agent_name(inference_decision.agent_name)
 
-    if (
-        route_decision.agent_name in SPECIALIST_AGENT_NAMES
-        and inference_decision.agent_name == "GenericQuestionAgent"
-    ):
-        return route_decision.agent_name
+    if route_name and route_name == inference_name:
+        return route_name
 
-    if (
-        inference_decision.agent_name in SPECIALIST_AGENT_NAMES
-        and route_decision.agent_name == "GenericQuestionAgent"
-    ):
-        return inference_decision.agent_name
+    if route_name and not registry.is_fallback(route_name) and registry.is_fallback(inference_name):
+        return route_name
 
-    return route_decision.agent_name
+    if inference_name and not registry.is_fallback(inference_name) and registry.is_fallback(route_name):
+        return inference_name
+
+    if route_name:
+        return route_name
+
+    if inference_name:
+        return inference_name
+
+    return registry.fallback_agent_name
 
 
-def create_orchestrator_app(endpoint: str) -> FastAPI:
-    specialist_endpoints = get_specialist_endpoints()
+def create_orchestrator_app(
+    endpoint: str,
+    container: RuntimeContainer | None = None,
+) -> FastAPI:
+    runtime = container or build_runtime_container()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.orchestrator_runner = InMemoryRunner(
-            agent=build_orchestrator_agent(),
+        app.state.container = runtime
+        app.state.orchestrator_runner = runtime.runner_factory(
+            agent=build_orchestrator_agent(runtime.registry),
             app_name=APP_NAME,
         )
-        app.state.inference_runner = InMemoryRunner(
-            agent=build_inference_agent(),
+        app.state.inference_runner = runtime.runner_factory(
+            agent=build_inference_agent(runtime.registry),
             app_name=APP_NAME,
         )
-        app.state.a2a_client = A2AClient(timeout=A2A_TIMEOUT_SECONDS)
-        app.state.specialist_endpoints = specialist_endpoints
+        app.state.a2a_client = runtime.create_a2a_client()
         yield
         await app.state.a2a_client.close()
 
@@ -95,7 +95,7 @@ def create_orchestrator_app(endpoint: str) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, str]:
-        is_ready, message = ollama_status()
+        is_ready, message = runtime.ollama_status()
         return {
             "status": "ok" if is_ready else "degraded",
             "agent": "OrchestratorAgent",
@@ -122,7 +122,7 @@ def create_orchestrator_app(endpoint: str) -> FastAPI:
         request_metadata = dict(request.params.metadata or {})
         user_id = request_metadata.get("user_id", "local-user")
 
-        is_ready, readiness_message = ollama_status()
+        is_ready, readiness_message = app.state.container.ollama_status()
         if not is_ready:
             return build_error_response(
                 request.id,
@@ -151,8 +151,14 @@ def create_orchestrator_app(endpoint: str) -> FastAPI:
                 output_key=INFERENCE_OUTPUT_KEY,
                 schema_type=InferenceDecision,
             )
-            handling_agent = _choose_handling_agent(route_decision, inference_decision)
-            specialist_endpoint = app.state.specialist_endpoints.get(handling_agent)
+            route_agent_name = app.state.container.registry.resolve_agent_name(route_decision.agent_name)
+            inference_agent_name = app.state.container.registry.resolve_agent_name(inference_decision.agent_name)
+            handling_agent = _choose_handling_agent(
+                route_decision,
+                inference_decision,
+                app.state.container.registry,
+            )
+            specialist_endpoint = app.state.container.registry.endpoint_for(handling_agent)
             if not specialist_endpoint:
                 raise RuntimeError(f"No endpoint configured for {handling_agent}.")
 
@@ -194,8 +200,8 @@ def create_orchestrator_app(endpoint: str) -> FastAPI:
                 "The specialist did not return a final message.",
                 data={
                     "handled_by": handling_agent,
-                    "route_agent": route_decision.agent_name,
-                    "inference_agent": inference_decision.agent_name,
+                    "route_agent": route_agent_name or route_decision.agent_name,
+                    "inference_agent": inference_agent_name or inference_decision.agent_name,
                 },
             )
 
@@ -204,8 +210,8 @@ def create_orchestrator_app(endpoint: str) -> FastAPI:
         response_metadata = {
             **specialist_metadata,
             "handled_by": handling_agent,
-            "route_agent": route_decision.agent_name,
-            "inference_agent": inference_decision.agent_name,
+            "route_agent": route_agent_name or route_decision.agent_name,
+            "inference_agent": inference_agent_name or inference_decision.agent_name,
             "specialist_endpoint": specialist_endpoint,
             "delegated_prompt": route_decision.delegated_prompt,
         }

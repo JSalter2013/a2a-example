@@ -7,11 +7,10 @@ from fastapi import FastAPI
 from google.adk.agents import LlmAgent
 from google.adk.runners import InMemoryRunner
 
-from ..agents.board_game_agent import build_board_game_agent
-from ..agents.cooking_agent import build_cooking_agent
-from ..agents.generic_question_agent import build_generic_question_agent
 from ..shared.adk_runtime import run_text_agent
 from ..shared.config import APP_NAME
+from ..shared.container import RuntimeContainer
+from ..shared.plugins import SpecialistPluginConfig
 from ..shared.protocol import (
     build_agent_card,
     build_completed_response,
@@ -20,6 +19,8 @@ from ..shared.protocol import (
 )
 
 AgentBuilder = Callable[[], LlmAgent]
+RunnerFactory = Callable[..., InMemoryRunner]
+HealthChecker = Callable[[], tuple[bool, str]]
 
 
 def create_specialist_app(
@@ -29,10 +30,13 @@ def create_specialist_app(
     endpoint: str,
     agent_builder: AgentBuilder,
     skills: list[AgentSkill],
+    runner_factory: RunnerFactory = InMemoryRunner,
+    health_checker: HealthChecker | None = None,
+    provider_name: str = "unknown",
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.runner = InMemoryRunner(agent=agent_builder(), app_name=APP_NAME)
+        app.state.runner = runner_factory(agent=agent_builder(), app_name=APP_NAME)
         yield
 
     app = FastAPI(title=agent_name, lifespan=lifespan)
@@ -45,7 +49,21 @@ def create_specialist_app(
 
     @app.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "agent": agent_name}
+        if not health_checker:
+            return {
+                "status": "ok",
+                "agent": agent_name,
+                "provider": provider_name,
+                "detail": "ready",
+            }
+
+        is_ready, detail = health_checker()
+        return {
+            "status": "ok" if is_ready else "degraded",
+            "agent": agent_name,
+            "provider": provider_name,
+            "detail": detail or "ready",
+        }
 
     @app.get("/.well-known/agent-card.json", response_model=AgentCard)
     async def get_agent_card() -> AgentCard:
@@ -93,52 +111,18 @@ def create_specialist_app(
     return app
 
 
-def create_cooking_app(endpoint: str) -> FastAPI:
+def create_specialist_app_from_plugin(
+    plugin: SpecialistPluginConfig,
+    container: RuntimeContainer,
+    endpoint: str | None = None,
+) -> FastAPI:
     return create_specialist_app(
-        agent_name="CookingAgent",
-        description="Cooking specialist service that answers recipe, ingredient, and kitchen technique questions.",
-        endpoint=endpoint,
-        agent_builder=build_cooking_agent,
-        skills=[
-            AgentSkill(
-                id="cooking-qa",
-                name="Cooking Q&A",
-                description="Answers cooking, baking, ingredient, and kitchen technique questions.",
-                tags=["cooking", "recipes", "food", "kitchen"],
-            )
-        ],
-    )
-
-
-def create_board_game_app(endpoint: str) -> FastAPI:
-    return create_specialist_app(
-        agent_name="BoardGameAgent",
-        description="Board game specialist service that answers tabletop rules and recommendation questions.",
-        endpoint=endpoint,
-        agent_builder=build_board_game_agent,
-        skills=[
-            AgentSkill(
-                id="boardgame-qa",
-                name="Board Game Q&A",
-                description="Answers tabletop game rules, strategy, and recommendation questions.",
-                tags=["board-games", "tabletop", "strategy", "rules"],
-            )
-        ],
-    )
-
-
-def create_generic_app(endpoint: str) -> FastAPI:
-    return create_specialist_app(
-        agent_name="GenericQuestionAgent",
-        description="General-purpose specialist service for prompts that do not match a narrower specialist.",
-        endpoint=endpoint,
-        agent_builder=build_generic_question_agent,
-        skills=[
-            AgentSkill(
-                id="general-qa",
-                name="General Q&A",
-                description="Answers practical questions outside the specialist domains.",
-                tags=["general", "qa"],
-            )
-        ],
+        agent_name=plugin.agent_name,
+        description=plugin.description,
+        endpoint=endpoint or plugin.endpoint,
+        agent_builder=container.registry.resolve_builder(plugin),
+        skills=[skill.to_agent_skill() for skill in plugin.skills],
+        runner_factory=container.runner_factory,
+        health_checker=lambda: container.backend_status(plugin),
+        provider_name=plugin.model.provider,
     )

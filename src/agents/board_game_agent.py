@@ -1,18 +1,25 @@
 from google.adk.agents import LlmAgent
+from google.adk.models import LiteLlm
 
 from ..shared.config import build_model
 
 
-def build_board_game_agent() -> LlmAgent:
+DEFAULT_BOARD_GAME_INSTRUCTION = (
+    "You are BoardGameAgent. Answer only board game and tabletop game questions, including "
+    "rules, strategy, mechanisms, player counts, comparisons, and recommendations. "
+    "Treat the provided request as self-contained. Do not mention unrelated prior topics. "
+    "Do not add greetings unless the user asks for them."
+)
+
+
+def build_board_game_agent(
+    model: LiteLlm | None = None,
+    instruction: str | None = None,
+) -> LlmAgent:
     return LlmAgent(
         name="BoardGameAgent",
-        model=build_model(),
+        model=model or build_model(),
         description="Handles questions about board games, tabletop games, rules, and recommendations.",
-        instruction=(
-            "You are BoardGameAgent. Answer only board game and tabletop game questions, including "
-            "rules, strategy, mechanisms, player counts, comparisons, and recommendations. "
-            "Treat the provided request as self-contained. Do not mention unrelated prior topics. "
-            "Do not add greetings unless the user asks for them."
-        ),
+        instruction=instruction or DEFAULT_BOARD_GAME_INSTRUCTION,
         include_contents="none",
     )

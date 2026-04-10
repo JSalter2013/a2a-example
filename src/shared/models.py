@@ -1,15 +1,10 @@
-from typing import Literal
-
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class RouteDecision(BaseModel):
-    agent_name: Literal["CookingAgent", "BoardGameAgent", "GenericQuestionAgent"]
+    agent_name: str = Field(min_length=1)
     delegated_prompt: str
 
 
 class InferenceDecision(BaseModel):
-    agent_name: Literal["CookingAgent", "BoardGameAgent", "GenericQuestionAgent"]
-
-
-SPECIALIST_AGENT_NAMES = {"CookingAgent", "BoardGameAgent"}
+    agent_name: str = Field(min_length=1)
