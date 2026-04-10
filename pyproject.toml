@@ -5,6 +5,13 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "a2a-sdk>=0.3.26",
+    "faker>=40.13.0",
+    "fastapi>=0.115.12",
     "google-adk>=1.28.1",
+    "httpx>=0.28.1",
     "litellm>=1.79.0",
+    "pytest>=8.3.5",
+    "rich>=14.3.3",
+    "uvicorn>=0.34.2",
 ]

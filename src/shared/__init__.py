@@ -1,0 +1,1 @@
+"""Shared runtime, protocol, and configuration helpers."""
