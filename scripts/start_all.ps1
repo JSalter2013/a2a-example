@@ -6,6 +6,7 @@ $commands = @(
     @{ Name = "CookingAgent"; Command = "uv run python -m src.a2a.server cooking" }
     @{ Name = "BoardGameAgent"; Command = "uv run python -m src.a2a.server board-game" }
     @{ Name = "SportsAgent"; Command = "uv run python -m src.a2a.server sports" }
+    @{ Name = "MoviesAgent"; Command = "uv run python -m src.a2a.server movies" }
     @{ Name = "GenericQuestionAgent"; Command = "uv run python -m src.a2a.server generic" }
     @{ Name = "OrchestratorAgent"; Command = "uv run python -m src.a2a.server orchestrator" }
     @{ Name = "CLI-Client"; Command = "uv run python main.py" }

@@ -10,7 +10,7 @@ from google.adk.runners import InMemoryRunner
 from ..shared.adk_runtime import run_text_agent
 from ..shared.config import APP_NAME
 from ..shared.container import RuntimeContainer
-from ..shared.plugins import SpecialistPluginConfig
+from ..shared.plugins import SpecialistPluginConfig, resolve_plugin_builder
 from ..shared.protocol import (
     build_agent_card,
     build_completed_response,
@@ -120,7 +120,7 @@ def create_specialist_app_from_plugin(
         agent_name=plugin.agent_name,
         description=plugin.description,
         endpoint=endpoint or plugin.endpoint,
-        agent_builder=container.registry.resolve_builder(plugin),
+        agent_builder=resolve_plugin_builder(plugin),
         skills=[skill.to_agent_skill() for skill in plugin.skills],
         runner_factory=container.runner_factory,
         health_checker=lambda: container.backend_status(plugin),
