@@ -11,6 +11,7 @@ dependencies = [
     "google-adk>=1.28.1",
     "httpx>=0.28.1",
     "litellm>=1.79.0",
+    "pyyaml>=6.0.2",
     "pytest>=8.3.5",
     "rich>=14.3.3",
     "uvicorn>=0.34.2",

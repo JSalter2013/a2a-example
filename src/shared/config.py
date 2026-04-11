@@ -1,5 +1,7 @@
 import json
 import os
+from pathlib import Path
+from typing import Any
 from urllib import error, request
 
 from google.adk.models import LiteLlm
@@ -10,32 +12,39 @@ APP_NAME = "a2a-examples"
 ROUTE_OUTPUT_KEY = "route_decision"
 INFERENCE_OUTPUT_KEY = "inference_decision"
 ORCHESTRATOR_URL = os.getenv("ORCHESTRATOR_URL", "http://127.0.0.1:8000")
-COOKING_AGENT_URL = os.getenv("COOKING_AGENT_URL", "http://127.0.0.1:8001")
-BOARD_GAME_AGENT_URL = os.getenv("BOARD_GAME_AGENT_URL", "http://127.0.0.1:8002")
-GENERIC_AGENT_URL = os.getenv("GENERIC_AGENT_URL", "http://127.0.0.1:8003")
 A2A_TIMEOUT_SECONDS = float(os.getenv("A2A_TIMEOUT_SECONDS", "60"))
+SPECIALIST_CONFIG_PATH = Path(
+    os.getenv("SPECIALIST_CONFIG_PATH", "config/specialists.yaml")
+)
 
 
-def build_model() -> LiteLlm:
-    return LiteLlm(model=MODEL_NAME, api_base=OLLAMA_BASE_URL)
+def build_model(
+    model_name: str | None = None,
+    api_base: str | None = None,
+    provider_settings: dict[str, Any] | None = None,
+) -> LiteLlm:
+    settings = dict(provider_settings or {})
+    return LiteLlm(
+        model=model_name or MODEL_NAME,
+        api_base=api_base or OLLAMA_BASE_URL,
+        **settings,
+    )
 
 
-def get_specialist_endpoints() -> dict[str, str]:
-    return {
-        "CookingAgent": COOKING_AGENT_URL,
-        "BoardGameAgent": BOARD_GAME_AGENT_URL,
-        "GenericQuestionAgent": GENERIC_AGENT_URL,
-    }
-
-
-def ollama_status() -> tuple[bool, str]:
-    tags_url = f"{OLLAMA_BASE_URL.rstrip('/')}/api/tags"
+def ollama_status(
+    model_name: str | None = None,
+    api_base: str | None = None,
+    timeout_seconds: float = 5.0,
+) -> tuple[bool, str]:
+    resolved_model_name = model_name or MODEL_NAME
+    resolved_api_base = api_base or OLLAMA_BASE_URL
+    tags_url = f"{resolved_api_base.rstrip('/')}/api/tags"
 
     try:
-        with request.urlopen(tags_url, timeout=5) as response:
+        with request.urlopen(tags_url, timeout=timeout_seconds) as response:
             payload = json.load(response)
     except error.URLError:
-        return False, f"Unable to reach Ollama at {OLLAMA_BASE_URL}. Start it with `ollama serve`."
+        return False, f"Unable to reach Ollama at {resolved_api_base}. Start it with `ollama serve`."
 
     models = payload.get("models", [])
     available_names = {
@@ -45,7 +54,7 @@ def ollama_status() -> tuple[bool, str]:
         model.get("name", "") for model in models if isinstance(model, dict)
     )
 
-    requested_names = {MODEL_NAME, MODEL_NAME.removeprefix("ollama/")}
+    requested_names = {resolved_model_name, resolved_model_name.removeprefix("ollama/")}
     if any(
         available == requested or available.startswith(f"{requested}:")
         for available in available_names
@@ -56,5 +65,23 @@ def ollama_status() -> tuple[bool, str]:
 
     return (
         False,
-        f"Model {MODEL_NAME!r} is not available in Ollama. Pull it with `ollama pull llama3.2`.",
+        f"Model {resolved_model_name!r} is not available in Ollama. Pull it with `ollama pull {resolved_model_name.removeprefix('ollama/')}`.",
     )
+
+
+def http_status(
+    url: str,
+    *,
+    timeout_seconds: float = 5.0,
+    expected_status: int = 200,
+) -> tuple[bool, str]:
+    try:
+        with request.urlopen(url, timeout=timeout_seconds) as response:
+            status_code = response.getcode()
+    except error.URLError:
+        return False, f"Unable to reach backend readiness endpoint at {url}."
+
+    if status_code == expected_status:
+        return True, ""
+
+    return False, f"Backend readiness endpoint {url} returned HTTP {status_code}, expected {expected_status}."

@@ -4,6 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.a2a import specialist_service
+from src.shared.container import RuntimeContainer
+from src.shared.plugins import SpecialistPluginConfig, SpecialistPluginSettings, SpecialistRegistry
 from src.shared.protocol import build_message_request
 
 
@@ -18,20 +20,58 @@ def specialist_builder() -> MagicMock:
 
 
 @pytest.fixture
-def specialist_app(monkeypatch: pytest.MonkeyPatch, specialist_runner: MagicMock, specialist_builder: MagicMock):
-    monkeypatch.setattr(specialist_service, "InMemoryRunner", MagicMock(return_value=specialist_runner))
+def specialist_registry(specialist_builder: MagicMock) -> SpecialistRegistry:
+    settings = SpecialistPluginSettings(
+        specialists=[
+            SpecialistPluginConfig(
+                id="board-game",
+                agent_name="BoardGameAgent",
+                endpoint="http://127.0.0.1:8002",
+                description="Board-game specialist",
+                builder="tests.test_specialist_service:build_specialist_agent",
+                instruction="Board game instruction.",
+                routing_description="Board games and tabletop questions.",
+                skills=[],
+            ),
+            SpecialistPluginConfig(
+                id="generic",
+                agent_name="GenericQuestionAgent",
+                endpoint="http://127.0.0.1:8003",
+                description="Fallback specialist",
+                builder="tests.test_specialist_service:build_specialist_agent",
+                instruction="Generic instruction.",
+                routing_description="Fallback specialist.",
+                fallback=True,
+                skills=[],
+            ),
+        ]
+    )
+    return SpecialistRegistry(settings)
+
+
+def build_specialist_agent(model=None, instruction=None) -> MagicMock:
+    return MagicMock(name="agent")
+
+
+@pytest.fixture
+def specialist_app(
+    monkeypatch: pytest.MonkeyPatch,
+    specialist_runner: MagicMock,
+    specialist_registry: SpecialistRegistry,
+):
     monkeypatch.setattr(
         specialist_service,
         "run_text_agent",
         AsyncMock(return_value="Control the center and develop pieces."),
     )
-    return specialist_service.create_specialist_app(
-        agent_name="BoardGameAgent",
-        description="Board-game specialist",
-        endpoint="http://127.0.0.1:8002",
-        agent_builder=specialist_builder,
-        skills=[],
+    container = RuntimeContainer(
+        registry=specialist_registry,
+        runner_factory=MagicMock(return_value=specialist_runner),
+        backend_status_checker=lambda plugin: (True, f"{plugin.agent_name} ready"),
     )
+    plugin = specialist_registry.get_by_id("board-game")
+    assert plugin is not None
+    return specialist_service.create_specialist_app_from_plugin(plugin, container=container)
 
 
 @pytest.fixture
@@ -63,3 +103,28 @@ def test_specialist_service_rejects_empty_prompt(specialist_app: object) -> None
     assert response.status_code == 200
     payload = response.json()
     assert payload["error"]["message"] == "The request message was empty."
+
+
+def test_specialist_health_uses_plugin_backend_status(
+    specialist_runner: MagicMock,
+    specialist_registry: SpecialistRegistry,
+) -> None:
+    container = RuntimeContainer(
+        registry=specialist_registry,
+        runner_factory=MagicMock(return_value=specialist_runner),
+        backend_status_checker=lambda plugin: (False, f"{plugin.model.provider} backend unavailable"),
+    )
+    plugin = specialist_registry.get_by_id("board-game")
+    assert plugin is not None
+    app = specialist_service.create_specialist_app_from_plugin(plugin, container=container)
+
+    with TestClient(app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "degraded",
+        "agent": "BoardGameAgent",
+        "provider": "ollama",
+        "detail": "ollama backend unavailable",
+    }

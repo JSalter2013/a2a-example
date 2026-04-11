@@ -4,6 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.a2a import orchestrator_service
+from src.shared.container import RuntimeContainer
+from src.shared.plugins import SpecialistPluginConfig, SpecialistPluginSettings, SpecialistRegistry
 from src.shared.protocol import build_completed_response, build_message_request
 from src.shared.models import InferenceDecision, RouteDecision
 
@@ -35,16 +37,50 @@ def a2a_client_mock() -> MagicMock:
 
 
 @pytest.fixture
+def specialist_registry() -> SpecialistRegistry:
+    settings = SpecialistPluginSettings(
+        specialists=[
+            SpecialistPluginConfig(
+                id="cooking",
+                agent_name="CookingAgent",
+                endpoint="http://127.0.0.1:8001",
+                description="Cooking specialist",
+                builder="src.agents.cooking_agent:build_cooking_agent",
+                routing_description="Cooking and baking questions.",
+                skills=[],
+            ),
+            SpecialistPluginConfig(
+                id="board-game",
+                agent_name="BoardGameAgent",
+                endpoint="http://127.0.0.1:8002",
+                description="Board game specialist",
+                builder="src.agents.board_game_agent:build_board_game_agent",
+                routing_description="Board game, chess, and tabletop questions.",
+                skills=[],
+            ),
+            SpecialistPluginConfig(
+                id="generic",
+                agent_name="GenericQuestionAgent",
+                endpoint="http://127.0.0.1:8003",
+                description="Generic specialist",
+                builder="src.agents.generic_question_agent:build_generic_question_agent",
+                routing_description="Fallback specialist.",
+                fallback=True,
+                skills=[],
+            ),
+        ]
+    )
+    return SpecialistRegistry(settings)
+
+
+@pytest.fixture
 def orchestrator_app(
     monkeypatch: pytest.MonkeyPatch,
     orchestrator_runner: MagicMock,
     inference_runner: MagicMock,
     a2a_client_mock: MagicMock,
+    specialist_registry: SpecialistRegistry,
 ):
-    runner_factory = MagicMock(side_effect=[orchestrator_runner, inference_runner])
-    monkeypatch.setattr(orchestrator_service, "InMemoryRunner", runner_factory)
-    monkeypatch.setattr(orchestrator_service, "A2AClient", MagicMock(return_value=a2a_client_mock))
-    monkeypatch.setattr(orchestrator_service, "ollama_status", lambda: (True, ""))
     monkeypatch.setattr(
         orchestrator_service,
         "run_structured_agent",
@@ -58,7 +94,13 @@ def orchestrator_app(
             ]
         ),
     )
-    return orchestrator_service.create_orchestrator_app("http://127.0.0.1:8000")
+    container = RuntimeContainer(
+        registry=specialist_registry,
+        runner_factory=MagicMock(side_effect=[orchestrator_runner, inference_runner]),
+        a2a_client_factory=MagicMock(return_value=a2a_client_mock),
+        ollama_status_checker=lambda: (True, ""),
+    )
+    return orchestrator_service.create_orchestrator_app("http://127.0.0.1:8000", container=container)
 
 
 @pytest.fixture

@@ -1,0 +1,134 @@
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from src.shared import plugins
+from src.shared.plugins import (
+    SpecialistPluginConfig,
+    SpecialistPluginSettings,
+    SpecialistRegistry,
+    load_specialist_registry,
+    load_specialist_settings,
+)
+
+
+def test_load_specialist_registry_reads_yaml(tmp_path: Path) -> None:
+    config_path = tmp_path / "specialists.yaml"
+    config_path.write_text(
+        """
+specialists:
+  - id: alpha
+    agent_name: AlphaAgent
+    endpoint: http://127.0.0.1:9001
+    description: Alpha specialist
+    builder: src.agents.generic_question_agent:build_generic_question_agent
+    instruction: Alpha agent instruction.
+    model:
+      provider: openai
+      name: ollama/phi4-mini
+      api_base: http://127.0.0.1:22434
+      settings:
+        temperature: 0.1
+    readiness:
+      type: http
+      url: http://127.0.0.1:9001/healthz
+      expected_status: 200
+    routing_description: Alpha domain questions.
+    skills: []
+  - id: generic
+    agent_name: GenericQuestionAgent
+    endpoint: http://127.0.0.1:9002
+    description: Fallback specialist
+    builder: src.agents.generic_question_agent:build_generic_question_agent
+    routing_description: Fallback domain.
+    fallback: true
+    skills: []
+""".strip(),
+        encoding="utf-8",
+    )
+
+    registry = load_specialist_registry(config_path)
+
+    assert registry.plugin_ids == ["alpha", "generic"]
+    assert registry.endpoint_for("AlphaAgent") == "http://127.0.0.1:9001"
+    assert registry.fallback_agent_name == "GenericQuestionAgent"
+    assert registry.get_by_id("alpha").instruction == "Alpha agent instruction."
+    assert registry.get_by_id("alpha").model.provider == "openai"
+    assert registry.get_by_id("alpha").model.name == "ollama/phi4-mini"
+    assert registry.get_by_id("alpha").model.api_base == "http://127.0.0.1:22434"
+    assert registry.get_by_id("alpha").model.settings == {"temperature": 0.1}
+    assert registry.get_by_id("alpha").readiness.url == "http://127.0.0.1:9001/healthz"
+
+
+def test_load_specialist_settings_requires_single_fallback(tmp_path: Path) -> None:
+    config_path = tmp_path / "specialists.yaml"
+    config_path.write_text(
+        """
+specialists:
+  - id: alpha
+    agent_name: AlphaAgent
+    endpoint: http://127.0.0.1:9001
+    description: Alpha specialist
+    builder: src.agents.generic_question_agent:build_generic_question_agent
+    routing_description: Alpha domain questions.
+    skills: []
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="fallback"):
+        load_specialist_settings(config_path)
+
+
+def build_agent_with_model(model=None, instruction=None):
+    return model, instruction
+
+
+def test_resolve_builder_applies_model_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = SpecialistPluginSettings(
+        specialists=[
+            SpecialistPluginConfig(
+                id="alpha",
+                agent_name="AlphaAgent",
+                endpoint="http://127.0.0.1:9001",
+                description="Alpha specialist",
+                builder="tests.test_plugins:build_agent_with_model",
+                instruction="Use the alpha policy.",
+                model={
+                    "provider": "openai",
+                    "name": "ollama/phi4-mini",
+                    "api_base": "http://127.0.0.1:22434",
+                    "settings": {"temperature": 0.1, "api_key": "token"},
+                },
+                routing_description="Alpha domain questions.",
+                skills=[],
+            ),
+            SpecialistPluginConfig(
+                id="generic",
+                agent_name="GenericQuestionAgent",
+                endpoint="http://127.0.0.1:9002",
+                description="Fallback specialist",
+                builder="tests.test_plugins:build_agent_with_model",
+                routing_description="Fallback domain.",
+                fallback=True,
+                skills=[],
+            ),
+        ]
+    )
+    registry = SpecialistRegistry(settings)
+    sentinel_model = object()
+    build_model_mock = MagicMock(return_value=sentinel_model)
+    monkeypatch.setattr(plugins, "build_model", build_model_mock)
+
+    plugin = registry.get_by_id("alpha")
+    assert plugin is not None
+
+    builder = registry.resolve_builder(plugin)
+
+    assert builder() == (sentinel_model, "Use the alpha policy.")
+    build_model_mock.assert_called_once_with(
+        model_name="ollama/phi4-mini",
+        api_base="http://127.0.0.1:22434",
+        provider_settings={"temperature": 0.1, "api_key": "token"},
+    )
