@@ -8,6 +8,7 @@ from src.shared.plugins import (
     SpecialistPluginConfig,
     SpecialistPluginSettings,
     SpecialistRegistry,
+    load_specialist_plugin,
     load_specialist_registry,
     load_specialist_settings,
 )
@@ -80,6 +81,81 @@ skills: []
 
     with pytest.raises(ValueError, match="fallback"):
         load_specialist_settings(tmp_path)
+
+
+def test_load_specialist_settings_rejects_non_directory_path(tmp_path: Path) -> None:
+    config_path = tmp_path / "specialist_alpha.yaml"
+    config_path.write_text(
+        """
+id: alpha
+agent_name: AlphaAgent
+endpoint: http://127.0.0.1:9001
+description: Alpha specialist
+builder: src.agents.generic_question_agent:build_generic_question_agent
+routing_description: Alpha domain questions.
+skills: []
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="must be a directory"):
+        load_specialist_settings(config_path)
+
+
+def test_load_specialist_plugin_reads_single_plugin_without_full_registry_validation(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "specialist_alpha.yaml").write_text(
+        """
+id: alpha
+agent_name: AlphaAgent
+endpoint: http://127.0.0.1:9001
+description: Alpha specialist
+builder: src.agents.generic_question_agent:build_generic_question_agent
+routing_description: Alpha domain questions.
+skills: []
+""".strip(),
+        encoding="utf-8",
+    )
+    (tmp_path / "specialist_broken.yaml").write_text(
+        """
+id: broken
+agent_name: BrokenAgent
+endpoint: http://127.0.0.1:9009
+description: Broken specialist
+builder: src.agents.generic_question_agent:build_generic_question_agent
+model:
+  provider: openai
+  settings:
+    api_key: ${MISSING_API_KEY}
+routing_description: Broken domain questions.
+skills: []
+""".strip(),
+        encoding="utf-8",
+    )
+
+    plugin = load_specialist_plugin("alpha", tmp_path)
+
+    assert plugin.id == "alpha"
+    assert plugin.agent_name == "AlphaAgent"
+
+
+def test_load_specialist_plugin_reports_available_plugin_ids(tmp_path: Path) -> None:
+    (tmp_path / "specialist_alpha.yaml").write_text(
+        """
+id: alpha
+agent_name: AlphaAgent
+endpoint: http://127.0.0.1:9001
+description: Alpha specialist
+builder: src.agents.generic_question_agent:build_generic_question_agent
+routing_description: Alpha domain questions.
+skills: []
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Available plugin ids: alpha"):
+        load_specialist_plugin("missing", tmp_path)
 
 
 def build_agent_with_model(model=None, instruction=None):

@@ -7,21 +7,22 @@ This project now runs as an actual agent-to-agent system instead of a single in-
 - `OrchestratorAgent` is the only agent with multi-turn memory.
 - Specialists are loaded from per-plugin files like `config/specialist_cooking.yaml` at runtime and each one runs as its own HTTP service.
 - The orchestrator uses ADK for routing and inference, then delegates work to specialist services over a small A2A-style HTTP protocol.
-- A small runtime container loads the YAML registry once, resolves specialist builders, and injects the registry and factories into the orchestrator and specialist services.
+- Startup now uses a hybrid loading model: specialists load only their own plugin file, while the orchestrator loads and validates the full plugin registry.
+- A small runtime container wires runner factories, the A2A client, and backend readiness checks into the orchestrator and specialist services.
 
 ## Key Files
 
 - `main.py`: CLI client that talks only to the orchestrator service.
 - `config/specialist_*.yaml`: per-plugin runtime config files for specialist ids, endpoints, builders, specialist instructions, model overrides, readiness checks, routing descriptions, and skills.
-- `src/a2a/server.py`: starts one FastAPI service at a time.
+- `src/a2a/server.py`: starts one FastAPI service at a time and uses full-registry loading for the orchestrator but per-plugin loading for specialist services.
 - `src/a2a/orchestrator_service.py`: accepts user A2A requests, runs routing and inference, delegates to a specialist, and returns the final `Task`.
-- `src/a2a/specialist_service.py`: shared FastAPI service pattern for the three specialists.
+- `src/a2a/specialist_service.py`: shared FastAPI service pattern for the specialist services.
 - `src/agents/`: ADK agent definitions for orchestrator, inference, and specialists.
 - `src/shared/a2a_client.py`: thin wrapper over the `a2a-sdk` client.
 - `src/shared/protocol.py`: helper layer for building requests, completed task responses, agent cards, and extracting text from `Message` or `Task` objects.
 - `src/shared/adk_runtime.py`: minimal ADK runner helpers for structured outputs and text outputs.
-- `src/shared/plugins.py`: typed YAML loader and specialist registry with builder resolution.
-- `src/shared/container.py`: runtime container that wires the registry, runner factory, A2A client factory, and readiness checks.
+- `src/shared/plugins.py`: typed YAML loader, per-plugin loader, specialist registry, builder resolution, readiness checks, and environment interpolation.
+- `src/shared/container.py`: runtime container that wires the registry when needed, plus the runner factory, A2A client factory, and readiness checks.
 - `src/shared/models.py`: structured routing and inference output models.
 - `src/shared/config.py`: model, app, timeout, plugin path, and Ollama readiness configuration.
 
@@ -105,13 +106,13 @@ sequenceDiagram
 	Creates the CLI session, fetches the orchestrator card, sends `message/send` requests, and prints the final text plus routing metadata.
 
 - `src/a2a/server.py`
-	Starts exactly one FastAPI service at a time: the orchestrator or any specialist plugin id defined in the `config/specialist_*.yaml` files.
+	Starts exactly one FastAPI service at a time: the orchestrator or any specialist plugin id defined in the `config/specialist_*.yaml` files. Specialist startup loads only the requested plugin; orchestrator startup loads the full directory.
 
 - `src/a2a/orchestrator_service.py`
 	Accepts the user A2A request, extracts the input text, runs `OrchestratorAgent` and `InferenceAgent`, picks the final specialist, sends the delegated A2A request to that specialist, and returns the final completed `Task`.
 
 - `src/a2a/specialist_service.py`
-	Implements the shared FastAPI service pattern for the three specialists. Each request becomes one ADK run and one completed `Task` response.
+	Implements the shared FastAPI service pattern for the specialist services. Each request becomes one ADK run and one completed `Task` response.
 
 - `src/agents/orchestrator_agent.py`
 	Defines the memory-bearing orchestrator prompt that rewrites the user request into a self-contained delegated prompt.
@@ -129,7 +130,7 @@ sequenceDiagram
     Defines the sports specialist ADK agent used for sports, rules, strategy, and recommendations.
 
 - `src/agents/generic_question_agent.py`
-	Defines the fallback specialist for requests that do not fit cooking or board games.
+	Defines the fallback specialist for requests that do not fit the narrower specialist domains.
 
 - `src/shared/a2a_client.py`
 	Wraps the `a2a-sdk` client so the CLI and orchestrator can fetch agent cards and send `message/send` requests.
@@ -144,7 +145,7 @@ sequenceDiagram
 	Contains the Pydantic schemas for `RouteDecision` and `InferenceDecision`, which are the structured outputs returned by the orchestrator and inference ADK agents.
 
 - `src/shared/config.py`
-	Stores model, endpoint, app, and timeout configuration, plus the Ollama availability check.
+	Stores model, endpoint, app, timeout, and config-directory settings, plus backend readiness helpers.
 
 ## Run The Services
 
@@ -183,6 +184,7 @@ Each service exposes:
 - Cooking specialist: `8001`
 - Board-game specialist: `8002`
 - Generic specialist: `8003`
+- Sports specialist: `8004`
 
 Override these with environment variables:
 
@@ -191,12 +193,18 @@ Override these with environment variables:
 - `OLLAMA_MODEL`
 - `OLLAMA_BASE_URL`
 
-You can also point the server at a different plugin file at startup:
+You can also point the server at a different plugin config directory at startup:
 
 ```powershell
 python -m src.a2a.server orchestrator --config path/to/config
 python -m src.a2a.server board-game --config path/to/config
 ```
+
+Runtime loading behavior:
+
+- `python -m src.a2a.server orchestrator` loads and validates the full `config/specialist_*.yaml` directory.
+- `python -m src.a2a.server cooking` loads only `config/specialist_cooking.yaml`.
+- This means one broken unrelated specialist file no longer blocks another specialist from starting, but the orchestrator still enforces full cross-plugin validation.
 
 Each specialist plugin can also override its own model backend:
 
@@ -244,12 +252,12 @@ Environment interpolation is supported inside the split YAML files for string va
 
 ```yaml
 model:
-	provider: openai
-	name: ${OPENAI_MODEL:-openai/gpt-4.1-mini}
-	api_base: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
-	settings:
-		api_key: ${OPENAI_API_KEY}
-		organization: ${OPENAI_ORG:-demo-org}
+  provider: openai
+  name: ${OPENAI_MODEL:-openai/gpt-4.1-mini}
+  api_base: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  settings:
+    api_key: ${OPENAI_API_KEY}
+    organization: ${OPENAI_ORG:-demo-org}
 ```
 
 `${VAR}` requires the environment variable to be set.

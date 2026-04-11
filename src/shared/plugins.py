@@ -169,50 +169,69 @@ class SpecialistRegistry:
         return bool(plugin and plugin.fallback)
 
     def resolve_builder(self, plugin: SpecialistPluginConfig) -> AgentBuilder:
-        module_name, separator, attribute_name = plugin.builder.partition(":")
-        if not separator:
-            raise ValueError(
-                f"Invalid builder path {plugin.builder!r}. Expected 'module.path:function_name'."
-            )
-
-        module = import_module(module_name)
-        builder = getattr(module, attribute_name, None)
-        if not callable(builder):
-            raise TypeError(f"Configured builder {plugin.builder!r} is not callable.")
-
-        builder_signature = signature(builder)
-        supports_model_override = "model" in builder_signature.parameters
-        supports_instruction_override = "instruction" in builder_signature.parameters
-
-        if plugin.model.is_configured and not supports_model_override:
-            raise TypeError(
-                f"Configured builder {plugin.builder!r} does not accept a 'model' keyword override."
-            )
-
-        if plugin.instruction and not supports_instruction_override:
-            raise TypeError(
-                f"Configured builder {plugin.builder!r} does not accept an 'instruction' keyword override."
-            )
-
-        if not plugin.model.is_configured and not plugin.instruction:
-            return builder
-
-        def build_agent() -> LlmAgent:
-            kwargs: dict[str, Any] = {}
-            if plugin.model.is_configured:
-                kwargs["model"] = build_model(
-                    model_name=plugin.model.name,
-                    api_base=plugin.model.api_base,
-                    provider_settings=plugin.model.settings,
-                )
-            if plugin.instruction:
-                kwargs["instruction"] = plugin.instruction
-
-            return builder(**kwargs)
-
-        return build_agent
+        return resolve_plugin_builder(plugin)
 
     def check_backend_status(self, plugin: SpecialistPluginConfig) -> tuple[bool, str]:
+        return check_plugin_backend_status(plugin)
+
+    def build_routing_guidance(self) -> str:
+        lines = ["Configured specialists:"]
+        for plugin in self._plugins:
+            line = f"- {plugin.agent_name}: {plugin.routing_description}"
+            if plugin.routing_examples:
+                line += f" Examples: {', '.join(plugin.routing_examples)}."
+            if plugin.fallback:
+                line += " Use this specialist when no narrower specialist is a better fit."
+            lines.append(line)
+        return "\n".join(lines)
+
+
+def resolve_plugin_builder(plugin: SpecialistPluginConfig) -> AgentBuilder:
+    module_name, separator, attribute_name = plugin.builder.partition(":")
+    if not separator:
+        raise ValueError(
+            f"Invalid builder path {plugin.builder!r}. Expected 'module.path:function_name'."
+        )
+
+    module = import_module(module_name)
+    builder = getattr(module, attribute_name, None)
+    if not callable(builder):
+        raise TypeError(f"Configured builder {plugin.builder!r} is not callable.")
+
+    builder_signature = signature(builder)
+    supports_model_override = "model" in builder_signature.parameters
+    supports_instruction_override = "instruction" in builder_signature.parameters
+
+    if plugin.model.is_configured and not supports_model_override:
+        raise TypeError(
+            f"Configured builder {plugin.builder!r} does not accept a 'model' keyword override."
+        )
+
+    if plugin.instruction and not supports_instruction_override:
+        raise TypeError(
+            f"Configured builder {plugin.builder!r} does not accept an 'instruction' keyword override."
+        )
+
+    if not plugin.model.is_configured and not plugin.instruction:
+        return builder
+
+    def build_agent() -> LlmAgent:
+        kwargs: dict[str, Any] = {}
+        if plugin.model.is_configured:
+            kwargs["model"] = build_model(
+                model_name=plugin.model.name,
+                api_base=plugin.model.api_base,
+                provider_settings=plugin.model.settings,
+            )
+        if plugin.instruction:
+            kwargs["instruction"] = plugin.instruction
+
+        return builder(**kwargs)
+
+    return build_agent
+
+
+def check_plugin_backend_status(plugin: SpecialistPluginConfig) -> tuple[bool, str]:
         readiness = plugin.readiness
         if readiness.type == "none":
             return True, "No backend readiness check configured."
@@ -243,60 +262,64 @@ class SpecialistRegistry:
 
         return False, f"No readiness strategy is configured for provider {plugin.model.provider!r}."
 
-    def build_routing_guidance(self) -> str:
-        lines = ["Configured specialists:"]
-        for plugin in self._plugins:
-            line = f"- {plugin.agent_name}: {plugin.routing_description}"
-            if plugin.routing_examples:
-                line += f" Examples: {', '.join(plugin.routing_examples)}."
-            if plugin.fallback:
-                line += " Use this specialist when no narrower specialist is a better fit."
-            lines.append(line)
-        return "\n".join(lines)
+
+def _load_specialist_payload(specialist_file: Path) -> dict[str, Any]:
+    with specialist_file.open("r", encoding="utf-8") as file_handle:
+        payload = _interpolate_env_values(yaml.safe_load(file_handle) or {})
+
+    if not isinstance(payload, dict):
+        raise ValueError(
+            f"Specialist config {specialist_file} must contain a mapping."
+        )
+
+    return payload
+
+
+def _specialist_config_files(config_path: Path) -> list[Path]:
+    specialist_files = sorted(config_path.glob("specialist_*.yaml"))
+    specialist_files.extend(sorted(config_path.glob("specialist_*.yml")))
+    if not specialist_files:
+        raise ValueError(f"No specialist_*.yaml files were found in {config_path}.")
+    return specialist_files
 
 
 def load_specialist_settings(path: str | Path | None = None) -> SpecialistPluginSettings:
     config_path = Path(path) if path is not None else SPECIALIST_CONFIG_PATH
+    if not config_path.is_dir():
+        raise ValueError(
+            f"Specialist config path must be a directory containing specialist_*.yaml files, got {config_path}."
+        )
 
-    if config_path.is_dir():
-        specialist_files = sorted(config_path.glob("specialist_*.yaml"))
-        specialist_files.extend(sorted(config_path.glob("specialist_*.yml")))
-        if not specialist_files:
-            raise ValueError(f"No specialist_*.yaml files were found in {config_path}.")
+    specialists: list[dict[str, Any]] = []
+    for specialist_file in _specialist_config_files(config_path):
+        specialists.append(_load_specialist_payload(specialist_file))
 
-        specialists: list[dict[str, Any]] = []
-        for specialist_file in specialist_files:
-            with specialist_file.open("r", encoding="utf-8") as file_handle:
-                payload = _interpolate_env_values(yaml.safe_load(file_handle) or {})
+    return SpecialistPluginSettings.model_validate({"specialists": specialists})
 
-            if isinstance(payload, dict) and "specialists" in payload:
-                loaded = payload.get("specialists", [])
-                if not isinstance(loaded, list):
-                    raise ValueError(
-                        f"The 'specialists' key in {specialist_file} must contain a list."
-                    )
-                specialists.extend(loaded)
-            elif isinstance(payload, dict):
-                specialists.append(payload)
-            else:
-                raise ValueError(
-                    f"Specialist config {specialist_file} must contain a mapping or a 'specialists' list."
-                )
 
-        return SpecialistPluginSettings.model_validate({"specialists": specialists})
+def load_specialist_plugin(
+    plugin_id: str,
+    path: str | Path | None = None,
+) -> SpecialistPluginConfig:
+    config_path = Path(path) if path is not None else SPECIALIST_CONFIG_PATH
+    if not config_path.is_dir():
+        raise ValueError(
+            f"Specialist config path must be a directory containing specialist_*.yaml files, got {config_path}."
+        )
 
-    with config_path.open("r", encoding="utf-8") as file_handle:
-        payload = _interpolate_env_values(yaml.safe_load(file_handle) or {})
+    candidate_files = [
+        config_path / f"specialist_{plugin_id}.yaml",
+        config_path / f"specialist_{plugin_id}.yml",
+    ]
+    specialist_file = next((candidate for candidate in candidate_files if candidate.exists()), None)
+    if specialist_file is None:
+        available = ", ".join(path.stem.removeprefix("specialist_") for path in _specialist_config_files(config_path))
+        raise ValueError(
+            f"No specialist config file was found for plugin id {plugin_id!r} in {config_path}. "
+            f"Available plugin ids: {available}"
+        )
 
-    if isinstance(payload, dict) and "specialists" in payload:
-        return SpecialistPluginSettings.model_validate(payload)
-
-    if isinstance(payload, dict):
-        return SpecialistPluginSettings.model_validate({"specialists": [payload]})
-
-    raise ValueError(
-        f"Specialist config {config_path} must contain a mapping or a 'specialists' list."
-    )
+    return SpecialistPluginConfig.model_validate(_load_specialist_payload(specialist_file))
 
 
 def load_specialist_registry(path: str | Path | None = None) -> SpecialistRegistry:
