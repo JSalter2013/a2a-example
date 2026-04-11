@@ -1,0 +1,29 @@
+id: sports
+agent_name: SportsAgent
+enabled: true
+fallback: false
+endpoint: http://127.0.0.1:8004
+description: Sports specialist service that answers questions about various sports, teams, and players.
+builder: src.agents.sports_agent:build_sports_agent
+instruction: >-
+  You are SportsAgent. Answer only sports-related questions, including rules, teams, players, and game strategies.
+  Treat the provided request as self-contained. Do not mention unrelated prior topics.
+  Do not add greetings unless the user asks for them.
+model:
+  provider: ollama
+  name: ollama/llama3.2
+  api_base: http://127.0.0.1:11434
+  settings: {}
+readiness:
+  type: provider
+  timeout_seconds: 5.0
+routing_description: Handles sports-related questions, including rules, teams, players, and game strategies.
+routing_examples:
+  - football rules
+  - basketball teams
+  - player statistics
+skills:
+  - id: sports-qa
+    name: Sports Q&A
+    description: Answers sports-related questions, including rules, teams, players, and game strategies.
+    tags: [sports, teams, players, game strategies]

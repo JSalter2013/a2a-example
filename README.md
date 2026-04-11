@@ -123,7 +123,10 @@ sequenceDiagram
 	Defines the cooking specialist ADK agent used for recipe, baking, ingredient, and kitchen-technique questions.
 
 - `src/agents/board_game_agent.py`
-	Defines the board-game specialist ADK agent used for chess, tabletop rules, strategy, and recommendations.
+	Defines the board-game specialist ADK agent used for games, tabletop rules, strategy, and recommendations.
+
+- `src/agents/sports_agent.py`
+    Defines the sports specialist ADK agent used for sports, rules, strategy, and recommendations.
 
 - `src/agents/generic_question_agent.py`
 	Defines the fallback specialist for requests that do not fit cooking or board games.
@@ -150,6 +153,7 @@ Start the specialist services in separate terminals:
 ```powershell
 python -m src.a2a.server cooking
 python -m src.a2a.server board-game
+python -m src.a2a.server sports
 python -m src.a2a.server generic
 ```
 
