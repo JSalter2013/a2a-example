@@ -24,7 +24,11 @@ class A2AClient:
         base_url: str,
         request: SendMessageRequest,
     ) -> ResultType:
-        response = await self._sdk_client(base_url).send_message(request)
+        try:
+            response = await self._sdk_client(base_url).send_message(request)
+        except Exception as exc:
+            raise RuntimeError(f"The A2A client request failed: {exc}") from exc
+
         if isinstance(response.root, JSONRPCErrorResponse):
             raise RuntimeError(response.root.error.message or "The A2A request failed.")
         return response.root.result

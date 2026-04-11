@@ -128,3 +128,37 @@ def test_specialist_health_uses_plugin_backend_status(
         "provider": "ollama",
         "detail": "ollama backend unavailable",
     }
+
+
+def test_specialist_service_shortcuts_explicit_name_generation(
+    monkeypatch: pytest.MonkeyPatch,
+    specialist_runner: MagicMock,
+    specialist_registry: SpecialistRegistry,
+) -> None:
+    run_text_agent_mock = AsyncMock(return_value="unused")
+    monkeypatch.setattr(specialist_service, "run_text_agent", run_text_agent_mock)
+    monkeypatch.setattr(specialist_service, "generate_person_name", lambda gender: "John Doe")
+
+    container = RuntimeContainer(
+        registry=specialist_registry,
+        runner_factory=MagicMock(return_value=specialist_runner),
+        backend_status_checker=lambda plugin: (True, f"{plugin.agent_name} ready"),
+    )
+    plugin = specialist_registry.get_by_id("board-game")
+    assert plugin is not None
+    app = specialist_service.create_specialist_app_from_plugin(plugin, container=container)
+
+    request = build_message_request(
+        "Please generate me a male person's name.",
+        context_id="cli-session",
+        request_id="req-3",
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/", json=request.model_dump(mode="json", by_alias=True, exclude_none=True))
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["result"]["status"]["state"] == "completed"
+    assert payload["result"]["status"]["message"]["parts"][0]["text"] == "John Doe"
+    run_text_agent_mock.assert_not_awaited()

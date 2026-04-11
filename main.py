@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 
 from src.shared.a2a_client import A2AClient
-from src.shared.config import ORCHESTRATOR_URL
+from src.shared.config import A2A_TIMEOUT_SECONDS, ORCHESTRATOR_URL
 from src.shared.protocol import build_message_request, extract_result_metadata, extract_result_text
 
 
@@ -28,7 +28,7 @@ def configure_logging() -> None:
 
 
 async def run_cli() -> None:
-    client = A2AClient()
+    client = A2AClient(timeout=A2A_TIMEOUT_SECONDS)
     session_id = f"cli-{uuid4()}"
 
     try:

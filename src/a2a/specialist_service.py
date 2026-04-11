@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+import re
 from uuid import uuid4
 
 from a2a.types import AgentCard, AgentSkill, SendMessageRequest, SendMessageResponse
@@ -17,10 +18,25 @@ from ..shared.protocol import (
     build_error_response,
     extract_message_text,
 )
+from ..shared.tools import generate_person_name
 
 AgentBuilder = Callable[[], LlmAgent]
 RunnerFactory = Callable[..., InMemoryRunner]
 HealthChecker = Callable[[], tuple[bool, str]]
+
+_NAME_REQUEST_PATTERN = re.compile(r"\b(name|person|persons|people)\b", re.IGNORECASE)
+
+
+def _extract_name_generation_gender(prompt: str) -> str | None:
+    if not _NAME_REQUEST_PATTERN.search(prompt):
+        return None
+
+    lowered = prompt.lower()
+    if "female" in lowered:
+        return "FEMALE"
+    if "male" in lowered:
+        return "MALE"
+    return None
 
 
 def create_specialist_app(
@@ -85,6 +101,25 @@ def create_specialist_app(
         task_id = incoming_message.task_id or str(request.id)
         metadata = dict(incoming_message.metadata or {})
         metadata["handled_by"] = agent_name
+
+        requested_gender = _extract_name_generation_gender(prompt)
+        if requested_gender is not None:
+            try:
+                response_text = generate_person_name(requested_gender)
+            except Exception as exc:
+                return build_error_response(
+                    request.id,
+                    str(exc),
+                    data={"handled_by": agent_name},
+                )
+
+            return build_completed_response(
+                request.id,
+                task_id=task_id,
+                context_id=context_id,
+                text=response_text,
+                metadata=metadata,
+            )
 
         try:
             response_text = await run_text_agent(
