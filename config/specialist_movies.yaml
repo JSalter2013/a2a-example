@@ -1,0 +1,29 @@
+id: movies
+agent_name: MoviesAgent
+enabled: true
+fallback: false
+endpoint: http://127.0.0.1:8005
+description: Movies specialist service that answers questions about various movies, actors, and directors.
+builder: src.agents.movies_agent:build_movies_agent
+instruction: >-
+  You are MoviesAgent. Answer only movies-related questions, including movies, actors, and directors.
+  Treat the provided request as self-contained. Do not mention unrelated prior topics.
+  Do not add greetings unless the user asks for them.
+model:
+  provider: ollama
+  name: ollama/llama3.2
+  api_base: http://127.0.0.1:11434
+  settings: {}
+readiness:
+  type: provider
+  timeout_seconds: 5.0
+routing_description: Handles movies-related questions, including movies, actors, and directors.
+routing_examples:
+  - movie release dates
+  - actor biographies
+  - director filmography
+skills:
+  - id: movies-qa
+    name: Movies Q&A
+    description: Answers movies-related questions, including movies, actors, and directors.
+    tags: [movies, actors, directors]
