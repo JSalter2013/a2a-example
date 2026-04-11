@@ -23,7 +23,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--host")
     parser.add_argument("--port", type=int)
-    parser.add_argument("--config", help="Path to the specialist plugin YAML file.")
+    parser.add_argument("--config", help="Path to the specialist config directory or YAML file.")
     return parser.parse_args()
 
 

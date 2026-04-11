@@ -1,0 +1,29 @@
+id: generic
+agent_name: GenericQuestionAgent
+enabled: true
+fallback: true
+endpoint: http://127.0.0.1:8003
+description: General-purpose specialist service for prompts that do not match a narrower specialist.
+builder: src.agents.generic_question_agent:build_generic_question_agent
+instruction: >-
+  You are GenericQuestionAgent. Answer any question that is not best handled by the
+  cooking or board game specialists. Treat the provided request as self-contained and
+  answer directly, clearly, and practically. Do not mention unrelated prior topics.
+model:
+  provider: ollama
+  name: ollama/llama3.2
+  api_base: http://127.0.0.1:11434
+  settings: {}
+readiness:
+  type: provider
+  timeout_seconds: 5.0
+routing_description: Handles practical general questions that do not clearly belong to any narrower specialist domain.
+routing_examples:
+  - travel tips
+  - writing help
+  - general knowledge
+skills:
+  - id: general-qa
+    name: General Q&A
+    description: Answers practical questions outside the specialist domains.
+    tags: [general, qa]

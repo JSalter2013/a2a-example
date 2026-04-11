@@ -1,7 +1,9 @@
 from collections.abc import Callable
 from importlib import import_module
 from inspect import signature
+import os
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 import yaml
@@ -12,6 +14,33 @@ from pydantic import BaseModel, Field, model_validator
 from .config import SPECIALIST_CONFIG_PATH, build_model, http_status, ollama_status
 
 AgentBuilder = Callable[[], LlmAgent]
+ENV_VAR_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\}")
+
+
+def _interpolate_env_string(value: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        variable_name = match.group(1)
+        default_value = match.group(3)
+        resolved = os.getenv(variable_name)
+        if resolved is not None:
+            return resolved
+        if default_value is not None:
+            return default_value
+        raise ValueError(
+            f"Environment variable {variable_name!r} is required by specialist config interpolation."
+        )
+
+    return ENV_VAR_PATTERN.sub(replace, value)
+
+
+def _interpolate_env_values(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _interpolate_env_values(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_interpolate_env_values(item) for item in value]
+    if isinstance(value, str):
+        return _interpolate_env_string(value)
+    return value
 
 
 class SpecialistSkillConfig(BaseModel):
@@ -228,9 +257,46 @@ class SpecialistRegistry:
 
 def load_specialist_settings(path: str | Path | None = None) -> SpecialistPluginSettings:
     config_path = Path(path) if path is not None else SPECIALIST_CONFIG_PATH
+
+    if config_path.is_dir():
+        specialist_files = sorted(config_path.glob("specialist_*.yaml"))
+        specialist_files.extend(sorted(config_path.glob("specialist_*.yml")))
+        if not specialist_files:
+            raise ValueError(f"No specialist_*.yaml files were found in {config_path}.")
+
+        specialists: list[dict[str, Any]] = []
+        for specialist_file in specialist_files:
+            with specialist_file.open("r", encoding="utf-8") as file_handle:
+                payload = _interpolate_env_values(yaml.safe_load(file_handle) or {})
+
+            if isinstance(payload, dict) and "specialists" in payload:
+                loaded = payload.get("specialists", [])
+                if not isinstance(loaded, list):
+                    raise ValueError(
+                        f"The 'specialists' key in {specialist_file} must contain a list."
+                    )
+                specialists.extend(loaded)
+            elif isinstance(payload, dict):
+                specialists.append(payload)
+            else:
+                raise ValueError(
+                    f"Specialist config {specialist_file} must contain a mapping or a 'specialists' list."
+                )
+
+        return SpecialistPluginSettings.model_validate({"specialists": specialists})
+
     with config_path.open("r", encoding="utf-8") as file_handle:
-        payload = yaml.safe_load(file_handle) or {}
-    return SpecialistPluginSettings.model_validate(payload)
+        payload = _interpolate_env_values(yaml.safe_load(file_handle) or {})
+
+    if isinstance(payload, dict) and "specialists" in payload:
+        return SpecialistPluginSettings.model_validate(payload)
+
+    if isinstance(payload, dict):
+        return SpecialistPluginSettings.model_validate({"specialists": [payload]})
+
+    raise ValueError(
+        f"Specialist config {config_path} must contain a mapping or a 'specialists' list."
+    )
 
 
 def load_specialist_registry(path: str | Path | None = None) -> SpecialistRegistry:

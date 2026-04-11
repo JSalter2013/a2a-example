@@ -1,0 +1,30 @@
+id: cooking
+agent_name: CookingAgent
+enabled: true
+fallback: false
+endpoint: http://127.0.0.1:8001
+description: Cooking specialist service that answers recipe, ingredient, and kitchen technique questions.
+builder: src.agents.cooking_agent:build_cooking_agent
+instruction: >-
+  You are CookingAgent. Answer only cooking and cookery questions, including recipes,
+  ingredients, substitutions, kitchen tools, food safety, baking, and meal technique.
+  Treat the provided request as self-contained. Do not mention unrelated prior topics.
+  Do not add greetings unless the user asks for them.
+model:
+  provider: ollama
+  name: ollama/llama3.2
+  api_base: http://127.0.0.1:11434
+  settings: {}
+readiness:
+  type: provider
+  timeout_seconds: 5.0
+routing_description: Handles cooking, recipes, ingredients, baking, food safety, and kitchen technique questions.
+routing_examples:
+  - pizza dough
+  - vanilla cheesecake
+  - ingredient substitutions
+skills:
+  - id: cooking-qa
+    name: Cooking Q&A
+    description: Answers cooking, baking, ingredient, and kitchen technique questions.
+    tags: [cooking, recipes, food, kitchen]
