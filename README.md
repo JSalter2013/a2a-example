@@ -5,14 +5,14 @@ This project now runs as an actual agent-to-agent system instead of a single in-
 ## Architecture
 
 - `OrchestratorAgent` is the only agent with multi-turn memory.
-- Specialists are loaded from `config/specialists.yaml` at runtime and each one runs as its own HTTP service.
+- Specialists are loaded from per-plugin files like `config/specialist_cooking.yaml` at runtime and each one runs as its own HTTP service.
 - The orchestrator uses ADK for routing and inference, then delegates work to specialist services over a small A2A-style HTTP protocol.
 - A small runtime container loads the YAML registry once, resolves specialist builders, and injects the registry and factories into the orchestrator and specialist services.
 
 ## Key Files
 
 - `main.py`: CLI client that talks only to the orchestrator service.
-- `config/specialists.yaml`: runtime plugin registry for specialist ids, endpoints, builders, specialist instructions, per-plugin model overrides, readiness checks, routing descriptions, and skills.
+- `config/specialist_*.yaml`: per-plugin runtime config files for specialist ids, endpoints, builders, specialist instructions, model overrides, readiness checks, routing descriptions, and skills.
 - `src/a2a/server.py`: starts one FastAPI service at a time.
 - `src/a2a/orchestrator_service.py`: accepts user A2A requests, runs routing and inference, delegates to a specialist, and returns the final `Task`.
 - `src/a2a/specialist_service.py`: shared FastAPI service pattern for the three specialists.
@@ -105,7 +105,7 @@ sequenceDiagram
 	Creates the CLI session, fetches the orchestrator card, sends `message/send` requests, and prints the final text plus routing metadata.
 
 - `src/a2a/server.py`
-	Starts exactly one FastAPI service at a time: the orchestrator or any specialist plugin id defined in `config/specialists.yaml`.
+	Starts exactly one FastAPI service at a time: the orchestrator or any specialist plugin id defined in the `config/specialist_*.yaml` files.
 
 - `src/a2a/orchestrator_service.py`
 	Accepts the user A2A request, extracts the input text, runs `OrchestratorAgent` and `InferenceAgent`, picks the final specialist, sends the delegated A2A request to that specialist, and returns the final completed `Task`.
@@ -190,27 +190,26 @@ Override these with environment variables:
 You can also point the server at a different plugin file at startup:
 
 ```powershell
-python -m src.a2a.server orchestrator --config path/to/specialists.yaml
-python -m src.a2a.server board-game --config path/to/specialists.yaml
+python -m src.a2a.server orchestrator --config path/to/config
+python -m src.a2a.server board-game --config path/to/config
 ```
 
 Each specialist plugin can also override its own model backend:
 
 ```yaml
-specialists:
-	- id: cooking
-		agent_name: CookingAgent
-		builder: src.agents.cooking_agent:build_cooking_agent
-		endpoint: http://127.0.0.1:8001
-		instruction: Answer only cooking questions.
-		model:
-			provider: ollama
-			name: ollama/llama3.2
-			api_base: http://127.0.0.1:11434
-			settings: {}
-		readiness:
-			type: provider
-			timeout_seconds: 5.0
+id: cooking
+agent_name: CookingAgent
+builder: src.agents.cooking_agent:build_cooking_agent
+endpoint: http://127.0.0.1:8001
+instruction: Answer only cooking questions.
+model:
+  provider: ollama
+  name: ollama/llama3.2
+  api_base: http://127.0.0.1:11434
+  settings: {}
+readiness:
+  type: provider
+  timeout_seconds: 5.0
 ```
 
 If `model` is omitted, the specialist falls back to the shared `OLLAMA_MODEL` and `OLLAMA_BASE_URL` settings.
@@ -219,27 +218,41 @@ If `instruction` is omitted, the builder falls back to its built-in default inst
 For non-Ollama providers, use `model.provider`, `model.settings`, and an explicit readiness strategy:
 
 ```yaml
-specialists:
-	- id: reasoning
-		agent_name: ReasoningAgent
-		builder: src.agents.generic_question_agent:build_generic_question_agent
-		endpoint: http://127.0.0.1:8010
-		instruction: Use a concise reasoning style.
-		model:
-			provider: openai
-			name: openai/gpt-4.1-mini
-			api_base: https://api.openai.com/v1
-			settings:
-				api_key: ${OPENAI_API_KEY}
-				temperature: 0.2
-		readiness:
-			type: http
-			url: https://api.openai.com/v1/models
-			expected_status: 200
+id: reasoning
+agent_name: ReasoningAgent
+builder: src.agents.generic_question_agent:build_generic_question_agent
+endpoint: http://127.0.0.1:8010
+instruction: Use a concise reasoning style.
+model:
+  provider: openai
+  name: openai/gpt-4.1-mini
+  api_base: https://api.openai.com/v1
+  settings:
+    api_key: ${OPENAI_API_KEY}
+    temperature: 0.2
+readiness:
+  type: http
+  url: https://api.openai.com/v1/models
+  expected_status: 200
 ```
+
+Environment interpolation is supported inside the split YAML files for string values, including `model.settings`:
+
+```yaml
+model:
+	provider: openai
+	name: ${OPENAI_MODEL:-openai/gpt-4.1-mini}
+	api_base: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+	settings:
+		api_key: ${OPENAI_API_KEY}
+		organization: ${OPENAI_ORG:-demo-org}
+```
+
+`${VAR}` requires the environment variable to be set.
+`${VAR:-default}` uses `default` when the environment variable is unset.
 
 ## Notes
 
 - The orchestrator keeps conversation memory by reusing the same A2A `contextId` for the CLI session.
 - Specialists are stateless per request and run with task-scoped session IDs.
-- Specialists can override their instruction, model provider, model settings, and backend readiness strategy per plugin in `config/specialists.yaml`.
+- Specialists can override their instruction, model provider, model settings, and backend readiness strategy per plugin in the `config/specialist_*.yaml` files.

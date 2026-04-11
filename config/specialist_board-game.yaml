@@ -1,0 +1,30 @@
+id: board-game
+agent_name: BoardGameAgent
+enabled: true
+fallback: false
+endpoint: http://127.0.0.1:8002
+description: Board game specialist service that answers tabletop rules and recommendation questions.
+builder: src.agents.board_game_agent:build_board_game_agent
+instruction: >-
+  You are BoardGameAgent. Answer only board game and tabletop game questions, including
+  rules, strategy, mechanisms, player counts, comparisons, and recommendations.
+  Treat the provided request as self-contained. Do not mention unrelated prior topics.
+  Do not add greetings unless the user asks for them.
+model:
+  provider: ollama
+  name: ollama/llama3.2
+  api_base: http://127.0.0.1:11434
+  settings: {}
+readiness:
+  type: provider
+  timeout_seconds: 5.0
+routing_description: Handles board games, tabletop rules, chess, strategy, recommendations, and related questions.
+routing_examples:
+  - how do I play chess
+  - worker placement games
+  - tabletop rules questions
+skills:
+  - id: boardgame-qa
+    name: Board Game Q&A
+    description: Answers tabletop game rules, strategy, and recommendation questions.
+    tags: [board-games, tabletop, strategy, rules]

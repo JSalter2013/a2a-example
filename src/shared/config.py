@@ -14,7 +14,7 @@ INFERENCE_OUTPUT_KEY = "inference_decision"
 ORCHESTRATOR_URL = os.getenv("ORCHESTRATOR_URL", "http://127.0.0.1:8000")
 A2A_TIMEOUT_SECONDS = float(os.getenv("A2A_TIMEOUT_SECONDS", "60"))
 SPECIALIST_CONFIG_PATH = Path(
-    os.getenv("SPECIALIST_CONFIG_PATH", "config/specialists.yaml")
+    os.getenv("SPECIALIST_CONFIG_PATH", "config")
 )
 
 
