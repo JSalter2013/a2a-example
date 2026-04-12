@@ -1,0 +1,166 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+        "label": "Start Cooking Agent (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56781",
+            "--wait-for-client",
+            "-m",
+            "src.a2a.server",
+            "cooking"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start Board-Game Agent (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56782",
+            "--wait-for-client",
+            "-m",
+            "src.a2a.server",
+            "board-game"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start Sports Agent (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56783",
+            "--wait-for-client",
+            "-m",
+            "src.a2a.server",
+            "sports"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start Movies Agent (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56784",
+            "--wait-for-client",
+            "-m",
+            "src.a2a.server",
+            "movies"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start Generic Agent (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56785",
+            "--wait-for-client",
+            "-m",
+            "src.a2a.server",
+            "generic"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start Orchestrator (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56780",
+            "--wait-for-client",
+            "-m",
+            "src.a2a.server",
+            "orchestrator"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start CLI (debugpy)",
+        "type": "shell",
+        "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+        "args": [
+            "-m",
+            "debugpy",
+            "--listen",
+            "127.0.0.1:56790",
+            "--wait-for-client",
+            "main.py"
+        ],
+        "options": {
+            "cwd": "${workspaceFolder}"
+        },
+        "isBackground": true,
+        "problemMatcher": []
+    },
+    {
+        "label": "Start All Agents (debugpy)",
+        "dependsOrder": "parallel",
+        "dependsOn": [
+            "Start Cooking Agent (debugpy)",
+            "Start Board-Game Agent (debugpy)",
+            "Start Sports Agent (debugpy)",
+            "Start Movies Agent (debugpy)",
+            "Start Generic Agent (debugpy)",
+            "Start Orchestrator (debugpy)"
+        ]
+    },
+    {
+        "label": "Start All Agents + CLI (debugpy)",
+        "dependsOrder": "parallel",
+        "dependsOn": [
+            "Start All Agents (debugpy)",
+            "Start CLI (debugpy)"
+        ],
+        "problemMatcher": [
+            "$python"
+        ]
+    }
+]
+}
