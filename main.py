@@ -33,7 +33,7 @@ async def run_cli() -> None:
 
     try:
         agent_card = await client.get_agent_card(ORCHESTRATOR_URL)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, RuntimeError) as exc:
         logger.error(
             "[red]Assistant > Unable to reach the orchestrator service. Start it with "
             "`python -m src.a2a.server orchestrator` and ensure the specialist services are also running.\n"
