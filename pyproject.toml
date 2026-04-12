@@ -15,4 +15,5 @@ dependencies = [
     "pytest>=8.3.5",
     "rich>=14.3.3",
     "uvicorn>=0.34.2",
+    "debugpy>=1.8.20",
 ]

@@ -1,0 +1,100 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Attach: Orchestrator (56780)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56780
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "Attach: Cooking Agent (56781)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56781
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "Attach: Board-Game Agent (56782)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56782
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "Attach: Sports Agent (56783)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56783
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "Attach: Movies Agent (56784)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56784
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "Attach: Generic Agent (56785)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56785
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "Attach: CLI (56790)",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 56790
+      },
+      "justMyCode": false
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Attach: All Agents",
+      "configurations": [
+        "Attach: Orchestrator (56780)",
+        "Attach: Cooking Agent (56781)",
+        "Attach: Board-Game Agent (56782)",
+        "Attach: Sports Agent (56783)",
+        "Attach: Movies Agent (56784)",
+        "Attach: Generic Agent (56785)"
+      ]
+    },
+    {
+      "name": "Attach: All Agents + CLI",
+      "configurations": [
+        "Attach: Orchestrator (56780)",
+        "Attach: Cooking Agent (56781)",
+        "Attach: Board-Game Agent (56782)",
+        "Attach: Sports Agent (56783)",
+        "Attach: Movies Agent (56784)",
+        "Attach: Generic Agent (56785)",
+        "Attach: CLI (56790)"
+      ]
+    }
+  ]
+}
